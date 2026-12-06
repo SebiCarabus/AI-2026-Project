@@ -48,7 +48,7 @@ services:
     build:
       context: ./cellab/web/frontend
       dockerfile: Dockerfile
-    ports: ["${CELLAB_WEB_PORT:-8080}:80"]
+    ports: ["${CELLAB_WEB_PORT:-8081}:80"]
     environment:
       CELLAB_CONFIG_MAX_UPLOAD_MB: ${CELLAB_CONFIG_MAX_UPLOAD_MB:-10}
     depends_on:

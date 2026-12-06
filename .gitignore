@@ -39,6 +39,10 @@ Thumbs.db
 /data/
 /exports/
 
+# --- Local research/testing scripts (not part of the project) ---
+/RN-testing/
+
+
 # --- Frontend (if the UI gets a build step) ---
 node_modules/
 
@@ -57,3 +61,4 @@ __pycache__/
 .idea/workspace.xml
 .idea/misc.xml
 .idea/shelf/
+
