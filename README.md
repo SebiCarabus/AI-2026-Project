@@ -294,7 +294,7 @@ root:
 docker compose up --build
 ```
 
-Open the UI at `http://localhost:8080`; the API is available at `http://localhost:8000`.
+Open the UI at `http://localhost:8081`; the API is available at `http://localhost:8000`.
 Override the published ports with `CELLAB_WEB_PORT`, `CELLAB_API_PORT`, and
 `CELLAB_DB_PORT` if needed. YAML upload size defaults to 10 MiB and can be changed
 with `CELLAB_CONFIG_MAX_UPLOAD_MB`. Finite worlds switch from arrays to sparse
