@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .predictor import PredictorUnavailableError
 from .service import SimulationService
 
 router = APIRouter()
@@ -126,6 +127,18 @@ def reset_simulation(simulation_id: str, config: SimulationConfig) -> dict[str, 
         return service.reset(simulation_id, payload)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Simulation not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/simulations/{simulation_id}/predict-cycle")
+def predict_cycle(simulation_id: str) -> dict[str, Any]:
+    try:
+        return service.predict_cycle(simulation_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Simulation not found") from exc
+    except PredictorUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

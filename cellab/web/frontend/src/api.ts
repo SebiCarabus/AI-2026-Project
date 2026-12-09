@@ -5,12 +5,26 @@ export type PresetParameter = {
   maximum?: number;
 };
 
+export type PredictorClass = {
+  index: number;
+  enters_cycle: boolean;
+  description: string;
+};
+
+export type PresetPredictor = {
+  kind: "cycle";
+  world: { width: number; height: number };
+  burn_in: number;
+  classes: PredictorClass[];
+};
+
 export type PresetMetadata = {
   id: string;
   display_name: string;
   dimensionality: 1 | 2;
   states: Array<{ name: string; color: string }>;
   parameters: Record<string, PresetParameter>;
+  predictor?: PresetPredictor;
 };
 
 export type RunConfig = {
@@ -86,6 +100,16 @@ export type SimulationFrame = {
   grid: number[][];
 };
 
+export type CyclePrediction = {
+  preset: string;
+  generation: number;
+  class_index: number;
+  enters_cycle: boolean;
+  confidence: number;
+  probabilities: number[];
+  description: string;
+};
+
 const API_ROOT = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -151,6 +175,8 @@ export const api = {
     request<SnapshotMetadata[]>(`/snapshots?config_hash=${encodeURIComponent(configHash)}`),
   restoreSnapshot: (id: string, snapshotId: string | number) =>
     request<SimulationFrame>(`/simulations/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}/restore`, { method: "POST" }),
+  predictCycle: (id: string) =>
+    request<CyclePrediction>(`/simulations/${encodeURIComponent(id)}/predict-cycle`, { method: "POST" }),
 };
 
 export type SimulationCommand =

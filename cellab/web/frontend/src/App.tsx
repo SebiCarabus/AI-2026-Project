@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import BoardCanvas, { type HistoryRow } from "./BoardCanvas";
 import { api, connectSimulationStream } from "./api";
-import type { ParsedConfig, PresetMetadata, RunConfig, SimulationFrame, SimulationStream, SnapshotMetadata, Viewport } from "./api";
+import type { CyclePrediction, ParsedConfig, PresetMetadata, RunConfig, SimulationFrame, SimulationStream, SnapshotMetadata, Viewport } from "./api";
 
 type Controls = {
   preset: string;
@@ -20,8 +20,8 @@ type Controls = {
 
 const initialControls: Controls = {
   preset: "game_of_life",
-  width: "56",
-  height: "36",
+  width: "30",
+  height: "30",
   infinite: false,
   density: 0.24,
   seed: "",
@@ -241,6 +241,9 @@ export default function App() {
   const [configBusy, setConfigBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [prediction, setPrediction] = useState<CyclePrediction | null>(null);
+  const [predicting, setPredicting] = useState(false);
+  const [predictionError, setPredictionError] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const frameRef = useRef<SimulationFrame | null>(null);
   const receiveFrameRef = useRef<(frame: SimulationFrame, resetHistory?: boolean, preserveConfigHash?: boolean) => void>(() => undefined);
@@ -474,7 +477,30 @@ export default function App() {
   function handlePresetChange(presetId: string) {
     const preset = presets.find((item) => item.id === presetId);
     if (!preset) return;
-    updateDraft((previous) => ({ ...previous, preset: presetId, parameters: defaultParameters(preset), initial_cells: undefined }));
+    updateDraft((previous) => {
+      const next: Controls = { ...previous, preset: presetId, parameters: defaultParameters(preset), initial_cells: undefined };
+      // Worlds sized for the trained model are the useful default when one exists.
+      if (preset.predictor) {
+        next.width = String(preset.predictor.world.width);
+        if (preset.dimensionality === 2) next.height = String(preset.predictor.world.height);
+      }
+      return next;
+    });
+  }
+
+  async function predictCycle() {
+    const current = frameRef.current;
+    if (!current || predicting) return;
+    setPredicting(true);
+    setPredictionError(null);
+    try {
+      setPrediction(await api.predictCycle(current.id));
+    } catch (reason) {
+      setPrediction(null);
+      setPredictionError(reason instanceof Error ? reason.message : "Could not run the cycle prediction.");
+    } finally {
+      setPredicting(false);
+    }
   }
 
   function handleDimensionChange(key: "width" | "height", value: string) {
@@ -504,6 +530,15 @@ export default function App() {
   const invalidDimensions = dimensionWarning(controls);
   const largeDenseWarning = sparseTreeWarning(controls);
   const activeConfigHash = frame?.config_hash;
+  const activePredictor = frame ? presets.find((preset) => preset.id === frame.preset)?.predictor ?? null : null;
+  const predictSizeMatches = Boolean(
+    frame && activePredictor && frame.width === activePredictor.world.width && frame.height === activePredictor.world.height,
+  );
+
+  useEffect(() => {
+    setPrediction(null);
+    setPredictionError(null);
+  }, [frame?.id, frame?.preset]);
 
   useEffect(() => {
     if (!activeConfigHash) {
@@ -637,7 +672,11 @@ export default function App() {
               <span aria-hidden="true">⌄</span>
             </div>
             <p className="field-hint">
-              {draftIsOneDimensional ? "One-dimensional · fixed-zero boundary" : "Two-dimensional · wrap-around edges"}
+              {controls.preset === "rule110"
+                ? "One-dimensional · wrap-around ring (matches the trained model)"
+                : draftIsOneDimensional
+                  ? "One-dimensional · fixed-zero boundary"
+                  : "Two-dimensional · wrap-around edges"}
             </p>
           </section>
 
@@ -947,6 +986,54 @@ export default function App() {
             </div>
             <div className="playback-note"><span className="keyboard-key">SPACE</span> {isPlaying ? "to pause" : "to play"}</div>
           </div>
+
+          {activePredictor && (
+            <section className="prediction-card" aria-label="Neural network cycle prediction">
+              <div className="prediction-controls">
+                <div>
+                  <span className="eyebrow">MODEL PREDICTION</span>
+                  <p>
+                    Cycle classifier · trained on{" "}
+                    {activePredictor.world.height > 1
+                      ? `${activePredictor.world.width} × ${activePredictor.world.height} worlds`
+                      : `${activePredictor.world.width}-cell lines`}
+                  </p>
+                </div>
+                <button
+                  className="button button-predict"
+                  type="button"
+                  onClick={() => void predictCycle()}
+                  disabled={!frame || predicting || isLoading || !predictSizeMatches}
+                >
+                  {predicting ? <span className="spinner" /> : <span aria-hidden="true">◎</span>} Predict cycle
+                </button>
+              </div>
+              {frame && !predictSizeMatches && (
+                <p className="prediction-hint" role="status">
+                  The {activePreset?.display_name ?? frame.preset} model was trained on a{" "}
+                  {activePredictor.world.height > 1
+                    ? `${activePredictor.world.width} × ${activePredictor.world.height}`
+                    : `${activePredictor.world.width}-cell`}{" "}
+                  world; resize the world and Apply to enable predictions.
+                </p>
+              )}
+              {predictionError && <p className="action-feedback action-error" role="alert">{predictionError}</p>}
+              {prediction && (
+                <div className="prediction-result">
+                  <div className="prediction-headline">
+                    <span className={`prediction-verdict ${prediction.enters_cycle ? "prediction-cycle" : "prediction-chaos"}`}>
+                      {prediction.enters_cycle ? "Will enter a cycle" : "Will not enter a cycle"}
+                    </span>
+                    <span className="prediction-confidence">{Math.round(prediction.confidence * 100)}% confidence</span>
+                  </div>
+                  <p>{prediction.description}</p>
+                  <small>
+                    Model verdict for the world at generation {prediction.generation.toLocaleString()} — a learned prediction, not a simulation guarantee.
+                  </small>
+                </div>
+              )}
+            </section>
+          )}
 
           <div className="state-summary">
             <div className="summary-heading">

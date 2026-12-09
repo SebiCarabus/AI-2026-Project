@@ -2,6 +2,7 @@ import asyncio
 import time
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 try:
@@ -19,15 +20,26 @@ def request(method, path, **kwargs):
     return asyncio.run(send())
 
 
-def test_preset_metadata_describes_all_four_presets():
+def test_preset_metadata_describes_all_five_presets():
     response = request("GET", "/api/presets")
 
     assert response.status_code == 200
     presets = {item["id"]: item for item in response.json()}
-    assert set(presets) == {"game_of_life", "elementary", "cyclic", "forest_fire"}
+    assert set(presets) == {"game_of_life", "elementary", "rule110", "cyclic", "forest_fire"}
     assert presets["elementary"]["dimensionality"] == 1
     assert presets["elementary"]["parameters"]["rule"]["default"] == 30
     assert all(state["color"].startswith("#") for item in presets.values() for state in item["states"])
+
+    # Only the games with a trained neural network advertise a predictor.
+    assert presets["rule110"]["parameters"] == {}
+    assert presets["rule110"]["dimensionality"] == 1
+    assert presets["rule110"]["predictor"]["world"] == {"width": 64, "height": 1}
+    assert presets["game_of_life"]["predictor"]["world"] == {"width": 30, "height": 30}
+    for cycle_class in presets["game_of_life"]["predictor"]["classes"]:
+        assert isinstance(cycle_class["enters_cycle"], bool)
+    assert "predictor" not in presets["elementary"]
+    assert "predictor" not in presets["cyclic"]
+    assert "predictor" not in presets["forest_fire"]
 
 
 def test_vite_origin_is_allowed_by_cors():
@@ -231,3 +243,107 @@ def test_chunked_steps_match_full_domain_steps_across_tile_boundaries():
         )
         assert actual == expected
         assert counts == [int(count) for count in expected.counts(automaton.num_states)]
+
+
+def test_rule110_preset_steps_on_a_wrapping_ring():
+    import numpy as np
+
+    created = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "rule110", "width": 64, "height": 9, "parameters": {}, "density": 0.35, "seed": 5},
+    )
+    assert created.status_code == 200
+    frame = created.json()
+    assert (frame["one_dimensional"], frame["width"], frame["height"]) == (True, 64, 1)
+    assert frame["states"] == [
+        {"name": "dead", "color": "#ffffff"},
+        {"name": "alive", "color": "#111111"},
+    ]
+
+    # The dedicated preset wraps around (the boundary the trained model assumes),
+    # so stepping must match the exact ring rule.
+    line = np.array(frame["grid"][0])
+    expected = ((110 >> ((np.roll(line, 1) << 2) | (line << 1) | np.roll(line, -1))) & 1).astype(int)
+    stepped = request("POST", f"/api/simulations/{frame['id']}/step").json()
+    assert np.array(stepped["grid"][0]).tolist() == expected.tolist()
+
+
+def test_rule110_rejects_elementary_parameters():
+    response = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "rule110", "width": 64, "height": 1, "parameters": {"rule": 110}, "density": 0, "seed": 0},
+    )
+    assert response.status_code == 422
+    assert "unsupported parameter" in response.json()["detail"]
+
+
+def test_predict_cycle_rejects_presets_and_sizes_without_a_model():
+    cyclic = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "cyclic", "width": 4, "height": 4, "parameters": {}, "density": 0.5, "seed": 1},
+    ).json()
+    response = request("POST", f"/api/simulations/{cyclic['id']}/predict-cycle")
+    assert response.status_code == 422
+    assert "no trained cycle-prediction model" in response.json()["detail"]
+
+    oversized = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "game_of_life", "width": 56, "height": 36, "parameters": {}, "density": 0.2, "seed": 2},
+    ).json()
+    response = request("POST", f"/api/simulations/{oversized['id']}/predict-cycle")
+    assert response.status_code == 422
+    assert "30 x 30" in response.json()["detail"]
+
+    response = request("POST", "/api/simulations/does-not-exist/predict-cycle")
+    assert response.status_code == 404
+
+
+def test_predict_cycle_reports_model_verdicts_for_life_and_rule110():
+    pytest.importorskip("torch")
+
+    blinker = [[0] * 30 for _ in range(30)]
+    for column in (9, 10, 11):
+        blinker[10][column] = 1
+    created = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "game_of_life", "width": 30, "height": 30, "parameters": {}, "density": 0, "seed": 1},
+    ).json()
+    edited = request("PUT", f"/api/simulations/{created['id']}/grid", json={"grid": blinker})
+    assert edited.status_code == 200
+
+    response = request("POST", f"/api/simulations/{created['id']}/predict-cycle")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["preset"] == "game_of_life"
+    assert payload["generation"] == 0
+    assert payload["enters_cycle"] is True
+    assert payload["class_index"] == 1
+    assert payload["confidence"] > 0.9
+    assert abs(sum(payload["probabilities"]) - 1.0) < 1e-3
+
+    # A block is a still life, not an oscillator.
+    block = [[0] * 30 for _ in range(30)]
+    for row, column in ((10, 10), (10, 11), (11, 10), (11, 11)):
+        block[row][column] = 1
+    request("PUT", f"/api/simulations/{created['id']}/grid", json={"grid": block})
+    still = request("POST", f"/api/simulations/{created['id']}/predict-cycle").json()
+    assert still["enters_cycle"] is False
+    assert still["class_index"] == 0
+
+    # An empty ring settles immediately, so Rule 110 must predict a cycle.
+    line = request(
+        "POST",
+        "/api/simulations",
+        json={"preset": "rule110", "width": 64, "height": 1, "parameters": {}, "density": 0, "seed": 0},
+    ).json()
+    response = request("POST", f"/api/simulations/{line['id']}/predict-cycle")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["preset"] == "rule110"
+    assert payload["enters_cycle"] is True
+    assert payload["class_index"] == 0

@@ -14,10 +14,15 @@ import yaml
 
 try:
     from cellab.domain import ArrayUniverse, Grid, TreeUniverse, Universe
+    from cellab.domain.boundary import Periodic
     from cellab.domain.presets import cyclic, elementary, forest_fire, game_of_life
 except ModuleNotFoundError:  # Support the repository's existing `cd cellab` workflow.
     from domain import ArrayUniverse, Grid, TreeUniverse, Universe
+    from domain.boundary import Periodic
     from domain.presets import cyclic, elementary, forest_fire, game_of_life
+
+from .predictor import PREDICTORS, predictor_metadata
+from .predictor import predict_cycle as run_cycle_prediction
 
 CYCLIC_COLORS = (
     "#e63946", "#f4a261", "#2a9d8f", "#457b9d", "#9b5de5", "#f15bb5",
@@ -70,6 +75,12 @@ class SimulationService:
                 "rule": {"type": "integer", "default": 30, "minimum": 0, "maximum": 255}
             },
         },
+        "rule110": {
+            "display_name": "Rule 110",
+            "dimensionality": 1,
+            "states": (("dead", "#ffffff"), ("alive", "#111111")),
+            "parameters": {},
+        },
         "cyclic": {
             "display_name": "Cyclic",
             "dimensionality": 2,
@@ -94,16 +105,20 @@ class SimulationService:
         self._runs: dict[str, SimulationRun] = {}
 
     def preset_metadata(self) -> list[dict[str, Any]]:
-        return [
-            {
+        predictors = predictor_metadata()
+        entries = []
+        for preset_id, data in self._PRESETS.items():
+            entry = {
                 "id": preset_id,
                 "display_name": data["display_name"],
                 "dimensionality": data["dimensionality"],
                 "states": [{"name": name, "color": color} for name, color in data["states"]],
                 "parameters": data["parameters"],
             }
-            for preset_id, data in self._PRESETS.items()
-        ]
+            if preset_id in predictors:
+                entry["predictor"] = predictors[preset_id]
+            entries.append(entry)
+        return entries
 
     def create(self, config: dict[str, Any]) -> dict[str, Any]:
         run = self._new_run(config)
@@ -244,6 +259,22 @@ class SimulationService:
         run.counts = [int(count) for count in grid.counts(run.universe.automaton.num_states)]
         return self._frame(run)
 
+    def predict_cycle(self, simulation_id: str) -> dict[str, Any]:
+        """Run the trained cycle-prediction model on the current world state."""
+        run = self._get_run(simulation_id)
+        spec = PREDICTORS.get(run.preset)
+        if spec is None:
+            raise ValueError(f"preset {run.preset!r} has no trained cycle-prediction model")
+        if run.infinite or run.universe.bounds is None:
+            raise ValueError("cycle prediction needs a finite world; the models were trained on bounded grids")
+        width, height = self._dimensions(run)
+        if (width, height) != (spec.width, spec.height):
+            expected = f"a {spec.width}-cell line" if spec.one_dimensional else f"a {spec.width} x {spec.height} world"
+            actual = f"{width} cells" if spec.one_dimensional else f"{width} x {height}"
+            raise ValueError(f"the {run.preset} model was trained on {expected}; this world is {actual}")
+        cells = run.universe.window((0,) * len(run.universe.bounds), run.universe.bounds)
+        return run_cycle_prediction(run.preset, cells, run.universe.generation)
+
     def _new_run(self, config: dict[str, Any], simulation_id: str | None = None) -> SimulationRun:
         preset = config["preset"]
         if preset not in self._PRESETS:
@@ -265,6 +296,10 @@ class SimulationService:
 
         if preset == "elementary":
             automaton = elementary(params["rule"])
+            one_dimensional = True
+        elif preset == "rule110":
+            # Ring boundary so the line wraps exactly like the trained model's world.
+            automaton = elementary(110, Periodic())
             one_dimensional = True
         else:
             one_dimensional = False
@@ -477,6 +512,7 @@ class SimulationService:
         state_names = [f"s{index}" for index in range(parameters.get("num_states", 4))] if preset == "cyclic" else {
             "game_of_life": ["dead", "alive"],
             "elementary": ["dead", "alive"],
+            "rule110": ["dead", "alive"],
             "forest_fire": ["empty", "tree", "burning"],
         }[preset]
         cells_by_state: dict[str, list[list[int]]] = {}

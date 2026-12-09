@@ -250,7 +250,7 @@ classDiagram
 | Parsing | `POST /automata/parse` | `{text, language?}` returns a draft spec, per-slot confidence, issues, and a paraphrase for confirmation |
 | Validation | `POST /automata/validate` | `{yaml}` returns errors and warnings (undefined cell types, rules that can never fire, overlapping conditions, missing default) |
 | Automata | `GET/POST /automata`, `GET/PUT/DELETE /automata/{id}` | CRUD for saved specs |
-| Presets | `GET /presets` | Life, HighLife, Seeds,  Brian's Brain, forest-fire model |
+| Presets | `GET /presets` | Game of Life, elementary (Wolfram), Rule 110, Cyclic, forest-fire model |
 | Initial state | `POST /automata/{id}/initial-state` | Generate (random density, single seed, pattern stamp, symmetric) or set an explicit grid |
 | Simulation | `POST /simulations` | `{automaton_id, initial_state, generations, storage: all/every_k/last/none, seed}` returns a `sim_id` and runs as a job |
 | Simulation | `GET /simulations/{id}`, `/generations/{n}`, `/generations?from=&to=` | Status and retrieval of stored frames |
@@ -363,6 +363,14 @@ Using the `.npz` export of generations:
 
 1. **Rule learning:** a small CNN trained on `(state_t, state_t+1)` pairs, measuring accuracy as a function of the neighbourhood size it sees.
 2. **Behaviour classification:** space-time diagrams labelled by Wolfram class or by outcome (stable, cycle, chaotic).
+
+The behaviour-classification experiments in `RN/` produced cycle predictors for
+Game of Life (30x30 torus) and Rule 110 (64-cell ring). They are integrated into
+the web MVP: the `rule110` preset runs the game on a wrapping ring, and
+`POST /api/simulations/{id}/predict-cycle` (plus a **Predict cycle** button in
+the UI) reports whether the model expects the drawn world to settle into a
+cycle. The web backend ships the checkpoints and reproduces the exact trained
+pipeline; see `cellab/web/backend/README.md`.
 
 ## Design decisions
 

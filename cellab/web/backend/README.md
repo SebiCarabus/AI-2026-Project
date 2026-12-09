@@ -9,7 +9,10 @@ Run from the `cellab` directory with the repository's root virtual environment:
 The API is served under `/api`. `GET /api/presets` returns an array of
 `{id, display_name, dimensionality, states, parameters}` entries. `states` is
 an array of `{name, color}` values; `parameters` maps configurable parameter
-names to metadata such as `{type, default, minimum, maximum}`.
+names to metadata such as `{type, default, minimum, maximum}`. Presets with a
+trained cycle-prediction model (`game_of_life` and `rule110`) additionally
+carry a `predictor` object: `{kind, world: {width, height}, burn_in, classes}`,
+where each class is `{index, enters_cycle, description}`.
 
 Install `requirements.txt` to include Uvicorn's WebSocket transport dependency.
 The Postgres snapshot backend uses psycopg 3. The Compose API connects to
@@ -27,7 +30,9 @@ initial cell; with multiple non-zero states, the chosen state is uniform.
 Providing a `seed` makes initial cells and subsequent stochastic steps
 reproducible. For `elementary`, `parameters.rule` is the Wolfram rule number,
 `width` is the line length, and `height` is returned as `1` regardless of the
-submitted value.
+submitted value. The dedicated `rule110` preset has no parameters: it is
+elementary rule 110 on a wrapping ring (periodic boundary), which is the world
+the trained Rule 110 model assumes.
 
 Finite worlds use the array representation up to `CELLAB_TREE_THRESHOLD_MB`
 (default 150 MiB, selected using an estimated 32 bytes per cell of simulation
@@ -59,6 +64,30 @@ REST frame and step responses.
 advance the generation. `POST /api/simulations/{id}/reset` uses the create body
 and preserves the run ID. Runs are in-memory and are cleared when the server
 process stops.
+
+## Cycle prediction
+
+`POST /api/simulations/{id}/predict-cycle` runs the trained neural network for
+the run's preset on the current world state and returns
+`{preset, generation, class_index, enters_cycle, confidence, probabilities,
+description}`. `enters_cycle` normalises the two models' different label
+conventions (Game of Life: class 1 means the board settles into an oscillator;
+Rule 110: class 1 means the period stays above 128), and `description` carries
+the game-specific wording.
+
+The models come from the `RN/` experiments: each one learned the exact local
+rule (verified exhaustively against all 512 Life neighbourhoods / all 8
+elementary patterns at load time), simulates the world with it for a burn-in
+period, and classifies the return distances to its post-burn-in reference
+state. Inference is CPU-only and takes roughly 1.5 s for Life and 0.25 s for
+Rule 110.
+
+Only `game_of_life` (30x30 finite worlds) and `rule110` (64-cell lines) have
+models; other presets return 422 with a clear message, as do worlds of the
+wrong size. The checkpoints ship in `web/backend/nn_weights/` and are loaded
+lazily on first use. PyTorch is imported only for prediction: without it the
+rest of the API works normally and the endpoint answers 503 with install
+instructions. `CELLAB_PREDICTOR_WEIGHTS_DIR` overrides the weights directory.
 
 Connect to `WS /api/simulations/{id}/stream` for interactive viewport and
 simulation updates. Send JSON commands:

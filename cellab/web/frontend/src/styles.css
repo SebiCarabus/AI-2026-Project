@@ -272,6 +272,22 @@ input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
 .playback-note { color: #78857a; font-size: 9px; }
 .keyboard-key { display: inline-block; margin-right: 4px; padding: 4px 5px; border: 1px solid #3a463d; border-radius: 3px; color: #a3b0a4; font-size: 7px; }
 
+.prediction-card { margin-top: 13px; padding: 11px 13px; border: 1px solid #303c33; border-radius: 6px; background: #171f19; }
+.prediction-controls { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.prediction-controls > div > p { margin: 5px 0 0; color: #7f8d81; font-size: 9px; }
+.button-predict { height: 36px; min-width: 122px; border-color: #3a473c; color: #d4ded4; background: #202a22; font-size: 10px; font-weight: 600; }
+.button-predict:hover:not(:disabled) { border-color: #65774e; }
+.button-predict > span { color: var(--green); }
+.prediction-hint { margin: 8px 0 0; color: #a8b58f; font-size: 9px; }
+.prediction-result { margin-top: 11px; padding: 10px 11px; border: 1px solid #2c3930; border-radius: 5px; background: #141c17; }
+.prediction-headline { display: flex; align-items: center; gap: 9px; }
+.prediction-verdict { padding: 4px 8px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+.prediction-cycle { color: #182113; background: var(--green); }
+.prediction-chaos { color: #ffb38a; background: rgba(255, 107, 74, .18); }
+.prediction-confidence { color: #9aa79b; font: 9px var(--mono); }
+.prediction-result p { margin: 7px 0 0; color: #96a397; font-size: 9px; }
+.prediction-result small { display: block; margin-top: 6px; color: #748176; font-size: 8px; }
+
 .state-summary { margin-top: 23px; }
 .summary-heading { justify-content: space-between; margin-bottom: 11px; }
 .summary-heading > span:last-child { color: #7c897e; font-size: 8px; }
@@ -293,6 +309,7 @@ input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
   .simulation-stage { padding-right: 24px; padding-left: 24px; }
   .playback-card { align-items: flex-start; flex-direction: column; gap: 9px; }
   .playback-note { align-self: flex-end; margin-top: -29px; }
+  .prediction-controls { align-items: flex-start; flex-direction: column; gap: 9px; }
   .config-tools-row { align-items: flex-start; flex-direction: column; }
   .config-buttons { width: 100%; }
   .config-buttons .button { flex: 1; }
