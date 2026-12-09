@@ -11,6 +11,10 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    # Same restart policy as api/frontend so a Docker Desktop restart brings
+    # the database back too; without it the app comes up healthy but every
+    # snapshot request fails with "Snapshot storage is unavailable".
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cellab -d cellab"]
       interval: 5s
